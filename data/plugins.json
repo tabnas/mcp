@@ -6,12 +6,13 @@
       "name": "@tabnas/abnf",
       "go": "github.com/tabnas/abnf/go",
       "rust": "tabnas-abnf",
-      "description": "ABNF (RFC 5234) grammar compiler for the tabnas engine.",
+      "description": "ABNF (RFC 5234) grammar compiler for the tabnas engine. A host translating an ABNF document reads it as its rules in source order (schema grammar-rules, which EBNF and GBNF share), streamed by its transducer part from the rule passes of the parser make() builds, and the render writes them back as ABNF; the compiled GrammarSpec (schema grammar-spec) stays the route of a host that installs a grammar, with its own render under translate.spec.",
       "base": "@tabnas/bnf",
       "engine": "@tabnas/parser",
       "extensions": [
         ".abnf"
       ],
+      "languageId": "abnf",
       "specDir": "test/spec",
       "clib": {
         "dir": "go/clib",
@@ -24,10 +25,54 @@
           "internal"
         ]
       },
-      "errorCodes": [],
+      "errorCodes": [
+        "abnf_code_point",
+        "abnf_reversed_range",
+        "abnf_reversed_repetition",
+        "abnf_count",
+        "abnf_unclosed",
+        "abnf_surrogate"
+      ],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/abnf",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "object",
+        "schema": "grammar-rules",
+        "transduce": "alchemy/transduce.alc",
+        "render": "alchemy/render.alc",
+        "loss": [
+          "Comments, blank lines and layout are not kept, and neither is a value annotation, which a comment carries: each rule is written on one line, its alternatives between slashes and its elements between spaces.",
+          "ABNF starts from its first rule, so a grammar whose start is another (GBNF's, which starts from root) is written with its start rule first: the text of the rules before it is held until that rule arrives and written after it, and nothing is held where the start rule comes first or the grammar names no start. A start naming a rule the grammar does not define, in a grammar that has rules, is refused at its end with TARGET_VALUE_UNREPRESENTABLE, naming the rule.",
+          "A numeric value is written in hexadecimal, whatever base the text gave it (%d65 is written %x41), a concatenation of numeric values a quoted string can hold as the case-sensitive string %s\"...\", and %i\"...\" as the quoted string it means: each reads back as the same element.",
+          "The repetition from 0 to 1 is written [ ... ] over a group and *1 before anything else, and a repetition of an element a prefix already repeats, which another notation can write and RFC 5234 cannot, in a group of its own, an option [ ... ] where it is from 0 to 1, which reads back with one more group.",
+          "A grammar of another notation is written as ABNF spells it: a literal, which matches exactly, as %s\"...\" or, where no quoted string holds it, as the numeric value of its code points; a character or a range as a numeric value; a class as the alternation of its members, each a character or a range, in a group where it has more than one; and GBNF's . as %x00-10FFFF.",
+          "A grammar the render cannot write as ABNF is refused with TARGET_VALUE_UNREPRESENTABLE, naming the rule and what it met: a token terminal, a negated class, an empty class, a name ABNF cannot spell (the empty name among them, and a reference's name in angle brackets, which ABNF reads as prose), prose holding > or a character past ASCII, a case-insensitive literal that no quoted string holds and that holds a letter of ASCII or a character past ASCII that may have cases (one of the Basic Multilingual Plane, or of a script past it that has them), and a literal holding a lone surrogate. A tree that is not the schema's is refused the same way, naming what was met."
+        ],
+        "spec": {
+          "reads": "tree",
+          "writes": "tree",
+          "root": "object",
+          "schema": "grammar-spec",
+          "render": "alchemy/render-spec.alc",
+          "loss": [
+            "The grammar is written anew from its compiled spec: comments, blank lines and layout are not kept, each rule is written on one line, and the RFC 5234 core rules the compiler added (ALPHA, DIGIT and the rest) are not written, since the compiler adds them again wherever they are referenced.",
+            "A rule is written as the compiler rewrote it: a reference that led an alternative is written back where the alternatives the compiler put in its place still stand together, each followed by one same tail, and is otherwise written as those alternatives; a left recursion is written as the repetition it became, and alternatives the compiler left-factored with their shared prefix written in each of them again.",
+            "Where the compiler reordered a rule's alternatives to tell them apart (a longer lookahead ahead of a shorter one that begins with the same character, a keyword ahead of a character class that can take it), the alternatives that push a helper of the compiler's are put back in the order its numbers record, and the others are written in the compiled order: the rule compiles back the same, and the spec compiled back can differ in the order of the alternates other rules build through it, in the numbers of the compiler's helpers and in the order of its tokens, which is the order the lexer tries two tokens a place expects, so where a keyword and a class that can take it trade places the grammar compiled back accepts what the spec refused (start = ident / \"if\" ident with ident = %x61-7A: the spec refuses ifx, and the text compiles back to one that accepts it).",
+            "A left recursion that ran through another rule (P = Q, Q = P \"+\" / NR) is written as the compiler rewrote it, with the leading reference that closed the cycle left in place, and compiles back to another spec, since the compiler now substitutes that reference.",
+            "The start rule is written first, as ABNF's start rule is its first; a spec whose start rule was not its first rule compiles back with that rule moved first.",
+            "Terminals are written in RFC 5234's forms: a literal as a quoted string (with %s where it matches exactly and holds a letter) or, where a quoted string cannot hold it, as a numeric value of its code points, a range as %x and its ends, the class of every code point (GBNF's dot) as %x0-10FFFF, and a rule the compiler made a token of (CR = %x0D, referenced as CR) as that rule, after the others.",
+            "A rule the compiler made a token of, whose name is one the compiler could give its literal by itself (B = \"b\", or any name of capitals, digits and underscores where the literal holds a character past ASCII), cannot be told from that literal and is written as the literal: it compiles back with the token later in the token table, or under the name the literal gives it.",
+            "Repetitions are written in RFC 5234's forms, *A, 1*A, m*nA, [ A ] for an option over a group and 0*1A for an option over anything else; a repetition of a repetition, which another notation can write and RFC 5234 cannot, is put in a group of its own and compiles back with one more group.",
+            "An empty alternative, which RFC 5234 has no syntax for, is written as nothing between its slashes, which the compiler reads as one; in a rule whose alternatives the compiler emits as its open alternates, where it puts the empty one last wherever it stood, it is written first.",
+            "A spec compiled from another notation compiles back under ABNF's own settings: the group tag on every alternate, and lexer options the other notation adds (GBNF's exact lexing), are ABNF's, and a class of several members, which RFC 5234 cannot write, is written as the alternation of its members, each range a range and each character a string or a range of one, and compiles back as that alternation.",
+            "The tree builders every compiled grammar carries (@node$, @capture$, @bubble$ and @fold$, with their k settings) and its marks are not written, since the compiler makes them again from the rules: a spec whose builders or marks are others compiles back with the compiler's own, and recognises what it recognised.",
+            "A spec the render cannot write as ABNF is refused with TARGET_VALUE_UNREPRESENTABLE, naming what it met: an action (a value annotation's builders, a user action, the probe dispatcher of an optional prefix), a condition or a counter other than a repetition's, an error generator or an alternate modifier, a function reference where a rule or a count is due, a set of tokens at one place, a removal, a clear or the form that edits a rule already installed, a token no ABNF terminal matches (a negated class, a class holding a character past ASCII alone, a class whose flags change what it matches (no u on a class that is negated, reaches past U+FFFF or holds every code point, or u on one that holds a surrogate), a pattern that is neither one class nor an escaped literal, a case-insensitive literal that no quoted string holds and that holds a letter of ASCII or a character past ASCII that may have cases, whose numeric value, which the compiler reads as exact, would match one case alone, a character past U+FFFF), a token set whose tokens are not the class its name gives, a rule with no alternate to open with, a sequence's step with more alternates than a step, a rule the compiler lifted to a token whose name another rule holds, a start that is not the start wrapper every grammar text compiles to (one open alternate that matches nothing and pushes a rule, closed by the end of the source alone), a rule name ABNF cannot spell, the empty name among them, a repetition bounded past what the compiler numbers, a repetition of no copies, whose item the spec does not keep, or a spec that gives its match tokens' order as a list of its own (Go's tokenOrder), whose rules' order, which ranks the tokens, is lost."
+          ]
+        }
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -68,6 +113,7 @@
         ".c",
         ".h"
       ],
+      "languageId": "c",
       "pluginKind": "grammar",
       "specDir": "test/spec",
       "clib": {
@@ -84,7 +130,21 @@
       "errorCodes": [],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/c",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "object",
+        "schema": "c",
+        "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
+        "loss": [
+          "White space is written as spaces and line feeds, each token where its span puts it, so comments and layout come back with every token's line, column and offset: a tab, a form feed, a vertical tab and a carriage return are each written as a space, which the reader counts as one column and one offset as it counts them, and white space after the last token is not written.",
+          "A comment after the last token is not in the tree, which keeps a comment only as a token before another, so it is not written.",
+          "An operator, which the tree keeps as a node's op and not as a token, and the punctuation the reader's expression nodes leave out (an expression's parentheses, a call's parentheses and the commas between its arguments, a subscript's brackets, a conditional's ? and :, a comma expression's commas, and the * of a pointer inside parentheses, kept as an empty token) have no place in the tree: each is written right after the text before it, with a space only where two pieces would read as one token, or, where the next token begins a later line and the line before has no room for it, just before that token.",
+          "The parameter list after a parenthesised declarator in a parameter's declaration (the (int, char) of void g(int (*cb)(int, char))) is not in the tree, so it is not written, and the parameter reads back as the same tree, a pointer rather than a pointer to a function."
+        ]
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -97,6 +157,7 @@
       "extensions": [
         ".pgn"
       ],
+      "languageId": "pgn",
       "pluginKind": "grammar",
       "specDir": "test/spec",
       "clib": {
@@ -113,7 +174,24 @@
       "errorCodes": [],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/chess",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "array",
+        "schema": "pgn-database",
+        "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
+        "loss": [
+          "Layout is not kept: each tag pair is written on a line of its own, a blank line comes before a game's movetext and between two games, and the movetext is broken into lines of at most 79 characters where its tokens allow.",
+          "Move numbers are written as PGN's export format writes them, before each white move and before each black move but one that follows the white move of its number with no comment or variation between, so the document's own move numbers are not kept; a move number of more than nine digits, which the reader counts from a FEN tag, is not written, and the count gives it again.",
+          "A move's glyphs, comments and variations are written after it grouped by kind, in the order of the tree's members, and so are a line's own before its first move, so the order in which the document interleaved different kinds is not kept.",
+          "A tag pair whose name a game repeats is written once, with the value the reader keeps, the first.",
+          "A line escaped with a percent sign is not written, since the reader discards it.",
+          "A game with no tag, no movetext and no result, which the reader builds from a lone move number, is written as the move number 1.",
+          "A game with no result that the reader would read the next game into, one with no move or one that a game with no tag follows, is written with the termination marker *, which the reader reads as its result."
+        ]
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -130,6 +208,7 @@
       "mediaTypes": [
         "text/css"
       ],
+      "languageId": "css",
       "specDir": "test/spec",
       "clib": {
         "dir": "go/clib",
@@ -145,7 +224,23 @@
       "errorCodes": [],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/css",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "object",
+        "schema": "css-ast",
+        "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
+        "loss": [
+          "Layout is not kept: the stylesheet is written with a blank line between its top-level nodes, each node of a block on a line of its own two spaces deeper than the line that opens the block, and a rule's selectors one per line.",
+          "Every declaration is written as its property, a colon, a space and its value, and every declaration and every statement at-rule ends with a semicolon, one the document ended with a closing brace or with its end included.",
+          "A comment is kept only where the reader keeps one, as a node of a list of rules, declarations or keyframes: a comment inside a selector, a property name or a declaration's value, or between the parts of a rule or a declaration, is not written, while one inside an at-rule's prelude is kept as part of it.",
+          "An at-rule whose node keeps no prelude is written without one: @host, and @font-face and the other at-rules whose block holds declarations, @page apart, whose selectors are kept.",
+          "Source positions are not written, since a reader derives them from the written text.",
+          "A statement that ends a document with params ending in a lone backslash, an escape the document ended before it finished, is written with its semicolon, which that backslash then escapes."
+        ]
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -192,10 +287,16 @@
       "translate": {
         "reads": "tree",
         "writes": "records",
+        "root": "array",
         "render": "csv",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
+          "The rows are the elements of the root array, and a root of another kind is written as one row.",
+          "The columns are the first row's, an object's keys or an array's positions labelled 0, 1 and so on, so a member or position of a later row that the first row lacks is not written, and one the first row has and a later row lacks is an empty field.",
+          "When the first row is a scalar there is one column, named value, and every row is written whole in it, an array or an object as its compact JSON text.",
           "A null and a missing cell are both written as the empty field, so the two cannot be told apart, or from an empty string, when read back.",
           "A nested array or object in a cell is written as its compact JSON text.",
+          "A number that is not finite is written as Infinity, -Infinity or NaN, and as null inside a nested array or object, since JSON has no spelling for one.",
           "Every field is written quoted.",
           "Records end in CRLF.",
           "Every value is written as text, so a number or a boolean reads back as a string."
@@ -255,12 +356,14 @@
       "name": "@tabnas/ebnf",
       "go": "github.com/tabnas/ebnf/go",
       "rust": "tabnas-ebnf",
-      "description": "EBNF grammar compiler for the tabnas engine (W3C dialect, best effort).",
+      "description": "EBNF grammar compiler for the tabnas engine (W3C dialect, best effort). A host translating an EBNF document reads it as its rules in source order (schema grammar-rules, which ABNF and GBNF share), streamed by its transducer part from the rule passes of the parser make() builds, and the render writes them back as W3C EBNF; the compiled GrammarSpec (schema grammar-spec) stays the route of a host that installs a grammar, with its own render under translate.spec.",
       "base": "@tabnas/bnf",
       "engine": "@tabnas/parser",
       "extensions": [
         ".ebnf"
       ],
+      "languageId": "ebnf",
+      "specDir": "test/spec",
       "clib": {
         "dir": "go/clib",
         "library": "libtabnasebnf",
@@ -272,10 +375,61 @@
           "internal"
         ]
       },
-      "errorCodes": [],
+      "errorCodes": [
+        "ebnf_name",
+        "ebnf_empty_literal",
+        "ebnf_code_point",
+        "ebnf_class_range",
+        "ebnf_empty_class",
+        "ebnf_char_class",
+        "ebnf_empty_alternative",
+        "ebnf_leading_comma",
+        "ebnf_subtraction",
+        "ebnf_special_sequence",
+        "ebnf_iso_repetition",
+        "ebnf_dangling_postfix",
+        "ebnf_unclosed"
+      ],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/ebnf",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "object",
+        "schema": "grammar-rules",
+        "transduce": "alchemy/transduce.alc",
+        "render": "alchemy/render.alc",
+        "loss": [
+          "Comments, blank lines and layout are not kept, and neither are the ISO 14977 spellings this package reads (=, a comma between items, a closing semicolon), which come back as W3C's: each rule is written on one line, name ::= ..., its alternatives between bars and its elements between spaces.",
+          "EBNF starts from its first rule, so a grammar whose start is another (GBNF's, which starts from root) is written with its start rule first: the text of the rules before it is held until that rule arrives and written after it, and nothing is held where the start rule comes first or the grammar names no start. A start naming a rule the grammar does not define, in a grammar that has rules, is refused at its end with TARGET_VALUE_UNREPRESENTABLE, naming the rule.",
+          "A literal is written in double quotes, or in single quotes where it holds a double quote, and a class's member as itself where it is printable ASCII and not one of the class's own marks (#, -, ], ^), and as a code point (#x2D) otherwise, a member that would begin with a hexadecimal digit in a class that writes any code point written as a code point too, since W3C EBNF reads a code point's digits for as long as they go (#x5Cb is U+5CB): each reads back as the same element.",
+          "Repetitions are written in W3C EBNF's postfix forms, A?, A* and A+, after the element, the innermost first, so a repetition of a repetition is a postfix on a postfix (A*?).",
+          "A grammar of another notation is written as EBNF spells it: a lone control character as its code point; a case-insensitive literal (ABNF's quoted string) of one letter as the class of its two cases, and one holding no letter as a string; a range as a class of one range, and GBNF's . as the class of every code point; a counted repetition as its copies, the least of them, and then, to its most, nested options (A A ( A A? )? for two to four), or the last copy repeated (A A+ for two or more); an empty alternative, which W3C EBNF has no form for, by making the other alternatives an option (( A | B )?); and an RFC 5234 core rule the grammar references and does not define (ALPHA, DIGIT and the rest) as a rule of its own after the others, as ABNF's compiler adds it. Each reads back as what EBNF wrote, which the render writes again as the same text.",
+          "A grammar the render cannot write as EBNF is refused with TARGET_VALUE_UNREPRESENTABLE, naming the rule and what it met: prose, a token terminal, an incremental rule (=/), a name EBNF cannot spell (the empty name among them), an empty class, the empty literal, a literal no one EBNF terminal spells, since this front end reads whitespace between terminals and the run that would spell it would match the literal with whitespace inside (one holding both quotes, or a control character beside other characters, and a case-insensitive one holding a letter beside another character, or a character past ASCII that may have cases: one of the Basic Multilingual Plane, or of a script past it that has them), a repetition of no copies, one of more than 64 copies past its least or of more than 8,192 copies in all, and a rule whose alternatives are all empty. A tree that is not the schema's is refused the same way, naming what was met."
+        ],
+        "spec": {
+          "reads": "tree",
+          "writes": "tree",
+          "root": "object",
+          "schema": "grammar-spec",
+          "render": "alchemy/render-spec.alc",
+          "loss": [
+            "The grammar is written anew from its compiled spec, in the W3C dialect: comments, blank lines and layout are not kept, the ISO 14977 spellings this package reads (=, a comma between items, a closing semicolon) come back as W3C's, and each rule is written on one line.",
+            "A rule is written as the compiler rewrote it: a reference that led an alternative is written back where the alternatives the compiler put in its place still stand together, each followed by one same tail, and is otherwise written as those alternatives; a left recursion is written as the repetition it became, and alternatives the compiler left-factored with their shared prefix written in each of them again.",
+            "Where the compiler reordered a rule's alternatives to tell them apart (a longer lookahead ahead of a shorter one that begins with the same character, a keyword ahead of a character class that can take it), the alternatives that push a helper of the compiler's are put back in the order its numbers record, and the others are written in the compiled order: the rule compiles back the same, and the spec compiled back can differ in the order of the alternates other rules build through it, in the numbers of the compiler's helpers and in the order of its tokens.",
+            "A left recursion that ran through another rule (A ::= B, B ::= A \"+\" | NR) is written as the compiler rewrote it, with the leading reference that closed the cycle left in place, and compiles back to another spec, since the compiler now substitutes that reference.",
+            "The start rule is written first, as this dialect starts from its first rule; a spec whose start rule was not its first rule compiles back with that rule moved first.",
+            "Terminals are written in W3C EBNF's forms: a literal as a string in double quotes, or in single quotes where it holds a double quote, and a code point term (#xB7) as the string it matches; a class as a bracket expression whose members are printable ASCII characters or code points (#xC0), a member that would begin with a hexadecimal digit right after a code point written as a code point too, since W3C EBNF reads a code point's digits for as long as they go (#x5Cb is U+5CB); the engine's TX, NR, ST and VL by their names; and a rule the compiler made a token of (plus ::= \"+\", referenced as plus) as that rule, after the others.",
+            "A rule the compiler made a token of, whose name is one the compiler could give its literal by itself (B ::= \"b\", or any name of capitals, digits and underscores where the literal holds a character past ASCII), cannot be told from that literal and is written as the literal: it compiles back with the token later in the token table, or under the name the literal gives it.",
+            "Repetitions are written in W3C EBNF's postfix forms, A*, A+ and A?, stacked where a repetition is itself repeated (A+?).",
+            "A spec compiled from another notation compiles back under this package's own settings (the group tag on every alternate; GBNF's exact lexing is not kept), written in forms that match exactly what it matches and compile back as those forms: a case-insensitive literal (ABNF's default) of one letter as the class of its two cases and one holding no letter as a string, a lone character a string cannot hold as its code point, a counted repetition as its copies and nested options, as deep as this package's reader reads back, an empty alternative, which W3C EBNF has no syntax for, by making the other alternatives optional, the class GBNF's dot compiles to as the class of every code point, and an RFC 5234 core rule as a rule of its own.",
+            "A rule with two alternatives that each match nothing (*SP / *10CRLF), which another notation accepts and this package's front end refuses as ambiguous, is written as it stands, and does not compile back.",
+            "The tree builders every compiled grammar carries (@node$, @capture$, @bubble$ and @fold$, with their k settings) and its marks are not written, since the compiler makes them again from the rules: a spec whose builders or marks are others compiles back with the compiler's own, and recognises what it recognised.",
+            "A spec the render cannot write as EBNF is refused with TARGET_VALUE_UNREPRESENTABLE, naming what it met: an action (a value annotation's builders, a user action, the probe dispatcher of an optional prefix), a condition or a counter other than a repetition's, an error generator or an alternate modifier, a function reference where a rule or a count is due, a set of tokens at one place, a removal, a clear or the form that edits a rule already installed, a token no EBNF terminal matches (a class whose flags change what it matches (no u on a class that is negated, reaches past U+FFFF or holds every code point, or u on one that holds a surrogate), a pattern that is neither one class nor an escaped literal, the empty literal, a case-insensitive literal holding a character past ASCII that may have cases: one of the Basic Multilingual Plane, or of a script past it that has them), a literal no one W3C EBNF terminal spells, since this front end reads whitespace between terminals and the run that would spell it would match the literal with whitespace inside (a case-insensitive literal holding a letter beside another character, a literal holding a control character or both quotes beside other characters), a rule or a group whose one alternative is empty, a token set whose tokens are not the class its name gives, a rule with no alternate to open with, a sequence's step with more alternates than a step, a rule the compiler lifted to a token whose name another rule holds, a start that is not the start wrapper every grammar text compiles to (one open alternate that matches nothing and pushes a rule, closed by the end of the source alone), a rule name EBNF cannot spell, the empty name among them, a repetition bounded past what the compiler numbers, a repetition of no copies, whose item the spec does not keep, text nested deeper than this package's reader reads back, 128 levels, an element of a rule's alternative being at level 1 and each group and postfix operator around one a level more (a counted repetition is written as nested options, an option and a group for each copy past its least count, so a repetition whose innermost copy would pass the limit is refused, naming the repetition and the level: at a rule's top level, one of more than 64 copies past its least count; and a rule whose text would put any other element past it is refused, naming the rule and the level), or a spec that gives its match tokens' order as a list of its own (Go's tokenOrder), whose rules' order, which ranks the tokens, is lost."
+          ]
+        }
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -285,6 +439,7 @@
       "description": "Expression syntax with operators and precedence for the tabnas engine.",
       "base": "@tabnas/jsonic",
       "engine": "@tabnas/parser",
+      "languageId": "expr",
       "pluginKind": "grammar",
       "specDir": "test/spec",
       "clib": {
@@ -301,7 +456,23 @@
       "errorCodes": [],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/expr",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "any",
+        "schema": "expr",
+        "embed": "alchemy/embed.alc",
+        "render": "alchemy/render.alc",
+        "loss": [
+          "Comments, spacing, implicit lists and maps, and the document's own spelling of strings and numbers are not kept: every list is written in brackets, every object in braces with its keys quoted, every string double-quoted and every number as JSON writes it.",
+          "An operation of the default operators is written in infix, and a term that would need parentheses, which read back as a group, is written as a list instead, which reads back as the same tree.",
+          "A list whose first element is an object whose src member is a default operator's source text, as the reader's own value describes an operator, is written with that text in the object's place, as an operation where its count makes one: only the src member is read, and the object's other members, the token the operator was read from among them, are not kept. A list whose first element is an object with any other src that is not empty, zero, false or null, as a C syntax tree's token has, is refused with TARGET_VALUE_UNREPRESENTABLE, since the reader would read that src alone as the list's operator.",
+          "A negative number is written with its sign, which reads back as the operator - applied to the number's magnitude.",
+          "A number that is not finite is written as the string Infinity, -Infinity or NaN."
+        ],
+        "whole": "A binary operator follows its left term, and a later operator can take a finished operation as its own term, as the - in 1*2-3 takes 1*2, so an expression's tree is complete only at its end: a document is read whole before anything is written."
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -315,6 +486,7 @@
         ".rss",
         ".atom"
       ],
+      "languageId": "feed",
       "specDir": "test/spec",
       "clib": {
         "dir": "go/clib",
@@ -330,19 +502,47 @@
       "errorCodes": [],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/feed",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "object",
+        "schema": "feed",
+        "embed": "alchemy/embed.alc",
+        "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
+        "loss": [
+          "A feed is written as Atom 1.0, so one read from Atom 0.3 reads back as version 1.0.",
+          "An RSS feed is written as the Atom feed the reader makes of it, so what that mapping leaves out is not written: a channel's language, docs, cloud, ttl, textInput, skipHours and skipDays, its image but for its URL, which is the logo, its webMaster beside a managingEditor, and its pubDate beside a lastBuildDate.",
+          "An RSS item's guid is written as its entry's id without its isPermaLink flag, and its source as Atom's source element, which the reader does not read back.",
+          "A text construct or a content of type xhtml is written as type html, its markup as escaped text, and reads back as html with its value trimmed.",
+          "A feed's own elements are written in the order of the tree's members, and each entry after them as it comes, as Atom requires and as every reader and the embedding build a feed, its entries last; a tree with a member of the feed after its entries, which no reader builds, is refused part way with TARGET_VALUE_UNREPRESENTABLE.",
+          "A feed with no id, or a null one, is written with the id tag:tabnas.dev,2026:feed-render, which Atom requires, and an entry with none with that id, a slash and its position among the feed's entries from 0, so that no two such entries share one; each reads back as that id.",
+          "A feed or an entry with no title, or a null one, is written with an empty title of type text, which Atom requires, and reads back with that title.",
+          "A feed or an entry with no updated, or a null one, is written with the updated 1970-01-01T00:00:00Z, which Atom requires and which is the date the embedding gives a plain tree, and reads back with that date.",
+          "A date, a feed's or a source's updated or an entry's updated or published, is written in RFC 3339's form, which Atom requires: one in that form as it is, a t or a z in it in upper case, and one in RFC 822's form, as RSS writes dates, as the same instant, its zone as Z or as the offset it names (EST as -05:00, +0100 as +01:00), a two-digit year read as RFC 2822 reads one and seconds as 00 where it has none, so its day of the week and the spelling of its zone, its year and its names do not read back.",
+          "A date in neither form, among them one with a comment or with a military zone but Z, is written as 1970-01-01T00:00:00Z followed by a category whose scheme is tag:tabnas.dev,2026:feed-render/date, whose term names the member (updated or published) and whose label is the date's text, and it reads back as that category; a date with no text is written as a missing one is.",
+          "A feed without an author, which Atom requires of a feed unless every entry has one, is written with one named by the feed's title where that is text and not empty, and unknown otherwise, with the uri tag:tabnas.dev,2026:feed-render, which reads back as that author, though every entry may have one, since the feed's elements are written before its entries are seen.",
+          "A member whose value is null is not written.",
+          "A character XML 1.0 cannot carry, which the reader builds only from a character reference no well-formed document holds, is written as U+FFFD, the replacement character.",
+          "A plain tree, from another format or a program, is written through the embedding: an object's members, an array's elements or a scalar root as the entries, each titled by its value's own title where that is a string and otherwise by its key or its position, its content the value's compact JSON text, and its categories of the scheme tag:tabnas.dev,2026:feed-embed the value itself, from which the reverse reads it back exactly.",
+          "In the embedding the feed's id is tag:tabnas.dev,2026:feed-embed, an entry's is that, a slash and the entry's position, and every updated is 1970-01-01T00:00:00Z, since a plain tree has neither an identity nor a time."
+        ]
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
       "name": "@tabnas/gbnf",
       "go": "github.com/tabnas/gbnf/go",
       "rust": "tabnas-gbnf",
-      "description": "llama.cpp GBNF grammar compiler for the tabnas engine.",
+      "description": "llama.cpp GBNF grammar compiler for the tabnas engine. A host translating a GBNF document reads it as its rules in source order (schema grammar-rules, which ABNF and EBNF share), streamed by its transducer part from the rule passes of the parser make() builds, and the render writes them back as GBNF; the compiled GrammarSpec (schema grammar-spec) stays the route of a host that installs a grammar, with its own render under translate.spec.",
       "base": "@tabnas/bnf",
       "engine": "@tabnas/parser",
       "extensions": [
         ".gbnf"
       ],
+      "languageId": "gbnf",
+      "specDir": "test/spec",
       "clib": {
         "dir": "go/clib",
         "library": "libtabnasgbnf",
@@ -354,10 +554,54 @@
           "internal"
         ]
       },
-      "errorCodes": [],
+      "errorCodes": [
+        "gbnf_escape",
+        "gbnf_class_range",
+        "gbnf_empty_class",
+        "gbnf_reversed_repetition",
+        "gbnf_count",
+        "gbnf_unclosed"
+      ],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/gbnf",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "object",
+        "schema": "grammar-rules",
+        "transduce": "alchemy/transduce.alc",
+        "render": "alchemy/render.alc",
+        "loss": [
+          "Comments, blank lines and layout are not kept: each rule is written on one line, its alternatives between bars and its elements between spaces.",
+          "A string is written with the escapes GBNF and JSON share, \\x08 and \\x0C for the two GBNF does not have, and any other character as itself; a class's member is written as itself where it is printable ASCII and not one of the class's own marks, and as an escape otherwise: each reads back as the same element.",
+          "Repetitions are written in GBNF's forms, x*, x+, x?, x{m}, x{m,} and x{m,n}, after the element, the innermost first, so a repetition of a repetition is a postfix on a postfix (x*?).",
+          "GBNF starts from the rule named root, which its own tree names as its start: a grammar with no start, as one of ABNF or EBNF, starts from its first rule, and is written with root ::= and that rule's name after the others where it has no rule named root, which reads back with that rule added; one whose rule named root is not its first is refused with TARGET_VALUE_UNREPRESENTABLE, naming its first rule, since GBNF would start from root instead; and a start naming a rule the grammar does not define, as a GBNF document of rules none of which is root, is refused at its end, naming the rule; a grammar of no rules is written as no text.",
+          "A grammar of another notation is written as GBNF spells it: a case-insensitive literal (ABNF's quoted string) as its characters, each letter the class of its two cases and each other character a string of one, in a group where it has more than one, which matches what it matches; a character as a string of one, or, a surrogate, which no string holds, as a class of one; a range as a class of one range; and an RFC 5234 core rule the grammar references and does not define (ALPHA, DIGIT and the rest) as a rule of its own after the others, as ABNF's compiler adds it. Each reads back as what GBNF wrote, which the render writes again as the same text.",
+          "A grammar the render cannot write as GBNF is refused with TARGET_VALUE_UNREPRESENTABLE, naming the rule and what it met: prose, an incremental rule (=/), a name GBNF cannot spell (the empty name among them), an empty class, a case-insensitive literal holding a character past ASCII beside a letter of ASCII, or one that may have cases (one of the Basic Multilingual Plane, or of a script past it that has them), and a reference to the engine's own NR, ST, TX or VL token that the grammar does not define, which ABNF's and EBNF's compilers read as that token and GBNF has no form for, refused at the grammar's end, naming the rule that holds it. A tree that is not the schema's is refused the same way, naming what was met."
+        ],
+        "spec": {
+          "reads": "tree",
+          "writes": "tree",
+          "root": "object",
+          "schema": "grammar-spec",
+          "render": "alchemy/render-spec.alc",
+          "loss": [
+            "The grammar is written anew from its compiled spec: comments, blank lines and layout are not kept, and each rule is written on one line.",
+            "A rule is written as the compiler rewrote it: a reference that led an alternative is written back where the alternatives the compiler put in its place still stand together, each followed by one same tail, and is otherwise written as those alternatives; a left recursion is written as the repetition it became, and alternatives the compiler left-factored with their shared prefix written in each of them again.",
+            "Where the compiler reordered a rule's alternatives to tell them apart (a longer lookahead ahead of a shorter one that begins with the same character, a keyword ahead of a character class that can take it), the alternatives that push a helper of the compiler's are put back in the order its numbers record, and the others are written in the compiled order: the rule compiles back the same, and the spec compiled back can differ in the order of the alternates other rules build through it, in the numbers of the compiler's helpers and in the order of its tokens.",
+            "A left recursion that ran through another rule (a ::= b, b ::= a \"+\" | n) is written as the compiler rewrote it, with the leading reference that closed the cycle left in place, and compiles back to another spec, since the compiler now substitutes that reference.",
+            "GBNF starts from the rule named root: a spec whose start rule has another name is written with root ::= and that name first, as render_gbnf writes it, and compiles back with that rule added; a spec that has a rule named root that is not its start rule is refused.",
+            "Terminals are written in GBNF's forms, spelled as render_gbnf spells them: a literal as a string, a class as a bracket expression and [\\s\\S] as a dot, and a rule the compiler made a token of (plus ::= \"+\", referenced as plus) as that rule, after the others.",
+            "A rule the compiler made a token of, whose name is one the compiler could give its literal by itself (B ::= \"b\", or any name of capitals, digits and underscores where the literal holds a character past ASCII), cannot be told from that literal and is written as the literal: it compiles back with the token later in the token table, or under the name the literal gives it.",
+            "Repetitions are written in GBNF's forms, x*, x+, x?, x{m}, x{m,} and x{m,n}, with a postfix on a postfix (x*?) where a repetition is itself repeated.",
+            "An empty alternative is written as nothing between its bars; in a rule whose alternatives the compiler emits as its open alternates, where it puts the empty one last wherever it stood, it is written first, as llama.cpp's grammars write it.",
+            "A spec compiled from another notation compiles back under GBNF's own settings: the group tag on every alternate and GBNF's exact lexing are GBNF's, a case-insensitive literal (ABNF's default) is written as the two-case classes and strings that match exactly what it matches, an RFC 5234 core rule is written as a rule of its own, and an empty literal, which GBNF reads as nothing, as an empty string.",
+            "The tree builders every compiled grammar carries (@node$, @capture$, @bubble$ and @fold$, with their k settings) and its marks are not written, since the compiler makes them again from the rules: a spec whose builders or marks are others compiles back with the compiler's own, and recognises what it recognised.",
+            "A spec the render cannot write as GBNF is refused with TARGET_VALUE_UNREPRESENTABLE, naming what it met: an action (a value annotation's builders, a user action, the probe dispatcher of an optional prefix), a condition or a counter other than a repetition's, an error generator or an alternate modifier, a function reference where a rule or a count is due, a set of tokens at one place, a removal, a clear or the form that edits a rule already installed, a token no GBNF terminal matches (the engine's own TX, NR, ST and VL, a class whose flags change what it matches (no u on a class that is negated, reaches past U+FFFF or holds every code point, or u on one that holds a surrogate), a pattern that is neither one class nor an escaped literal, a case-insensitive literal holding a character past ASCII that may have cases: one of the Basic Multilingual Plane, or of a script past it that has them), a token set whose tokens are not the class its name gives, a rule with no alternate to open with, a sequence's step with more alternates than a step, a rule the compiler lifted to a token whose name another rule holds, a start that is not the start wrapper every grammar text compiles to (one open alternate that matches nothing and pushes a rule, closed by the end of the source alone), a rule name GBNF cannot spell, the empty name among them, a repetition bounded past what the compiler numbers, a repetition of no copies, whose item the spec does not keep, or a spec that gives its match tokens' order as a list of its own (Go's tokenOrder), whose rules' order, which ranks the tokens, is lost."
+          ]
+        }
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -426,15 +670,19 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
+        "root": "object",
         "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
           "Comments are not kept.",
           "Every key and every string value is written double-quoted; a section name, a boolean and null are written as they are.",
-          "A number is written by its lexeme, or as Infinity, -Infinity or NaN, and reads back as a string, since the reader builds every unquoted value but true, false and null as a string.",
+          "A number is written by its lexeme, or as Infinity, -Infinity or NaN, in a JSON text too, and reads back as a string, since the reader builds every unquoted value but true, false and null as a string.",
           "A key that ends in a pair of square brackets reads back as an array under the name before them, since that is the reader's array mark inside quotes too.",
-          "A section name is written with its dots, closing brackets and backslashes escaped, so one that starts with a quote, holds a line break or is padded with whitespace does not read back as written.",
+          "A section name is written with its dots, closing brackets and backslashes escaped, and one padded with blanks reads back without them.",
           "A member that follows a section inside a section is written after that section's header again, which reads back as written only while section.duplicate is merge, the default.",
-          "A root member that follows a section, an array holding an array or an object, an empty array, and an empty key naming a section or an array have no INI form and are refused."
+          "A root member that follows a section is written after the root header [], and reads back as written.",
+          "An array or an object INI has no place for is written as its compact JSON text, double-quoted, as the value of its key or of its array's item, and reads back as that text, a string: an array or an object inside an array, an empty array, an array under the empty key, an object nested more than 127 sections deep, and an object under a key the render writes no header for.",
+          "The render writes no header for a key that is blank, holds a control character or any of \" ' # ; , = [, or is true, false or null or spelt with blanks and only their letters."
         ]
       }
     },
@@ -479,7 +727,12 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
-        "render": "json"
+        "root": "any",
+        "render": "json",
+        "transduce": "alchemy/transduce.alc",
+        "loss": [
+          "JSON has no spelling for Infinity or NaN, so a number that is not finite is written as null."
+        ]
       }
     },
     {
@@ -526,12 +779,14 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
-        "render": "json",
+        "root": "any",
+        "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
           "Comments are not kept.",
           "Trailing commas are not kept.",
           "Unquoted keys, single-quoted strings, hexadecimal numbers, leading and trailing decimal points, plus signs and line continuations are written in JSON's forms.",
-          "JSON has no spelling for Infinity or NaN, so a document holding a non-finite number fails to write."
+          "A number that is not finite is written Infinity, -Infinity or NaN, as JSON5 spells it."
         ]
       }
     },
@@ -575,10 +830,13 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
+        "root": "any",
         "render": "json",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
           "Comments are not kept.",
-          "Trailing commas are not kept."
+          "Trailing commas are not kept.",
+          "JSON has no spelling for Infinity or NaN, so a number that is not finite is written as null."
         ]
       }
     },
@@ -622,12 +880,15 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
+        "root": "any",
         "render": "json",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
           "Comments are not kept.",
           "Trailing commas are not kept.",
           "Implicit objects and lists, unquoted keys and strings, single-quoted, backtick and multiline strings, and path-dive keys are written in JSON's forms.",
-          "Numbers spelled in hexadecimal, octal or binary, with digit separators, with a leading plus sign or a leading zero, or with a leading or trailing decimal point are written as plain decimal numbers."
+          "Numbers spelled in hexadecimal, octal or binary, with digit separators, with a leading plus sign or a leading zero, or with a leading or trailing decimal point are written as plain decimal numbers.",
+          "JSON has no spelling for Infinity or NaN, so a number that is not finite is written as null."
         ]
       }
     },
@@ -670,10 +931,13 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
+        "root": "array",
         "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
           "An element that is itself an array or object is written as compact JSON on its line.",
-          "Number spellings the document did not provide are written as JSON writes them."
+          "Number spellings the document did not provide are written as JSON writes them.",
+          "JSON has no spelling for Infinity or NaN, so a number that is not finite is written as null."
         ]
       }
     },
@@ -715,15 +979,29 @@
           "tree"
         ],
         "writes": "records",
+        "root": "array",
+        "schema": "markdown-ast",
         "lift": "alchemy/lift.alc",
         "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
-          "Only a document holding one table is read as records: a document with no table, or with more than one, is refused.",
-          "Inline markup in a cell is flattened to its text when it is read, an image to its alt text, and a written cell is plain text, so text that spells inline markup reads back as that markup.",
+          "The rows are the elements of the root array, and a root of another kind is written as one row.",
+          "The columns are the first row's, an object's keys or an array's positions labelled 0, 1 and so on, so a member or position of a later row that the first row lacks is not written, and one the first row has and a later row lacks is an empty cell.",
+          "When the first row is a scalar there is one column, named value, and every row is written whole in it, an array or an object as its compact JSON text.",
+          "A table of no columns, such as the one an empty array or object makes, is written as the empty document, which reads back as the empty table.",
+          "Read as records, a document with no table is the empty table, of no columns and no rows.",
+          "Read as records, a document with several tables is its first table, and the tables after it are not read.",
+          "Inline markup in a cell is flattened to its text when it is read, an image to its alt text; a written cell escapes every character that can begin inline markup, so it reads back as the text it was.",
+          "A null and a missing cell are both written as an empty cell, so the two cannot be told apart, or from an empty string, when read back.",
+          "A nested array or object in a cell is written as its compact JSON text.",
+          "A number that is not finite is written as Infinity, -Infinity or NaN, and as null inside a nested array or object, since JSON has no spelling for one.",
+          "Every value is written as text, so a number or a boolean reads back as a string.",
           "Column alignment is not kept.",
           "A line break in a cell is written as a space.",
-          "Leading and trailing spaces in a cell are not kept.",
-          "A U+0000 in a cell is written as it is, and the reader replaces it with U+FFFD when the table is read back."
+          "Whitespace at either end of a cell is not kept, as the reader trims it: the space, the tab, U+00A0, U+FEFF, U+2028, U+2029 and the other Unicode space separators, though not U+0085.",
+          "A U+0000 in a cell is written as U+FFFD, the character a Markdown reader puts in its place, so it reads back as U+FFFD.",
+          "Read as a tree, a bracketed label is a linkReference or an imageReference whether or not the document defines it, as mdast keeps references unresolved, so one with no definition, which CommonMark reads as literal text, is a reference, and emphasis or a link around it nests as it would around a reference.",
+          "Read as records, a cell's reference is its text, without the brackets."
         ]
       }
     },
@@ -789,6 +1067,7 @@
       "extensions": [
         ".proto"
       ],
+      "languageId": "proto",
       "specDir": "test/spec",
       "clib": {
         "dir": "go/clib",
@@ -801,10 +1080,26 @@
           "internal"
         ]
       },
-      "errorCodes": [],
+      "errorCodes": [
+        "proto_too_deep"
+      ],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/proto",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "object",
+        "schema": "proto-ast",
+        "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
+        "loss": [
+          "The file is written anew from its tree: comments, blank lines and white space are not kept, and each declaration is written on a line of its own, a block's declarations indented two spaces deeper than the line that opens it.",
+          "An empty statement, a semicolon on its own, declares nothing and is not kept.",
+          "A scalar is kept as the text its tokens spell, run together, so white space between the tokens of one is not: a sign is written against its number, a qualified name with no space around its dots, and adjacent string literals with nothing between them.",
+          "An option's aggregate value in braces is kept as its fields, so its layout, its comments and the separators and colons between its fields are not: it is written on one line, a field holding an aggregate as name { ... } and any other as name: value."
+        ]
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -836,7 +1131,22 @@
       "errorCodes": [],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/semver",
-      "versionSource": "ts/package.json"
+      "versionSource": "ts/package.json",
+      "translate": {
+        "reads": "tree",
+        "writes": "tree",
+        "root": "object",
+        "schema": "semver",
+        "embed": "alchemy/embed.alc",
+        "render": "alchemy/render.alc",
+        "loss": [
+          "Members other than major, minor, patch, prerelease and build are not written.",
+          "A prerelease or build that is absent, null, empty or an empty list is not written, and reads back as an empty list.",
+          "A prerelease or build given as one string is written as it is, after its hyphen or plus sign, and reads back as the list of its dot-separated identifiers.",
+          "A major, minor, patch or prerelease identifier given as a string of digits reads back as a number, as the reader builds one, and a build identifier given as a number reads back as a string of its digits."
+        ],
+        "whole": "A version is made from its text only once the whole text has been accepted, since a character after it can make it no version at all, so a document's tree is complete only at its end: it is read whole before anything is written."
+      }
     },
     {
       "$schema": "https://tabnas.dev/schema/plugin.schema.json",
@@ -884,13 +1194,17 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
+        "root": "object",
         "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
           "Comments are not kept.",
           "Every key is written as a quoted key, and every table under a key as an inline table on that key's line.",
           "Every string is written as a basic string on one line, its line breaks escaped; a literal or multi-line string is not kept as one.",
           "A date or time is written as a string, since the reader builds one as text.",
-          "A number is written as JSON writes its value, not as the document spelled it: a hexadecimal, octal or binary integer, an underscore and an exponent are not kept, and a whole float such as 1.0 is written as an integer."
+          "A number is written as JSON writes its value, not as the document spelled it: a hexadecimal, octal or binary integer, an underscore and an exponent are not kept, and a whole float such as 1.0 is written as an integer.",
+          "A null is not written: a member whose value is null is omitted, and a null element of an array is skipped.",
+          "An integer TOML's 64-bit integers cannot hold, below -9223372036854775808 or above 9223372036854775807, is written as a float, its digits followed by .0, and reads back as the nearest double; a number that is not finite is written inf, -inf or nan, whatever its lexeme."
         ]
       }
     },
@@ -958,9 +1272,16 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
+        "root": "any",
+        "schema": "xml-element",
+        "embed": "alchemy/embed.alc",
         "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
-          "Only an element tree is written, the one the reader builds: an object whose members are name, localName, attributes and children, with text and elements as children; any other tree is refused.",
+          "An element tree, the one the reader builds, is written as it is: an object whose members are name, localName, attributes and children, with text and elements as children; one whose text or attribute value holds a character XML cannot carry, or whose element or attribute name is not an XML name, is refused, since no XML document holds it.",
+          "A plain tree, from another format or a program, is written through the embedding and read back by the same convention: the root value as the element document, an object as an element of type=\"object\" whose members are member elements, each with a name attribute holding its key, and an array as an element of type=\"array\" whose elements are item elements.",
+          "In the embedding a string is its element's text and an empty string an element of type=\"string\" with no text; a number is its text in an element of type=\"number\", INF, -INF or NaN where it is not finite, and reads back as the number, its lexeme kept; a boolean is true or false in an element of type=\"boolean\"; and null is an element of type=\"null\" with no text.",
+          "A string or a key holding a character XML cannot carry (U+0000 to U+0008, U+000B, U+000C, U+000E to U+001F, U+FFFE or U+FFFF) is written as its double-quoted JSON form, a string as the text of an element of type=\"string\" with encoding=\"json\" and a key in the name attribute with name-encoding=\"json\", and reads back as the string it was.",
           "The XML declaration, the DOCTYPE, comments and processing instructions are not kept: an entity the DOCTYPE declared is written as its replacement text, and an attribute it defaulted is written on the element.",
           "CDATA sections are not kept: their text is written as escaped character data, and two texts the reader read either side of a CDATA section, a comment or a processing instruction read back as one; an empty text child is written as an empty CDATA section, the one spelling that reads back as one.",
           "Namespace prefixes are written as part of the name; localName, prefix, namespace, space and lang are not written, since a reader derives them again from the name and from the xmlns, xml:space and xml:lang attributes, which are kept.",
@@ -1007,14 +1328,20 @@
           "internal"
         ]
       },
-      "errorCodes": [],
+      "errorCodes": [
+        "yaml_undefined_alias",
+        "yaml_recursive_alias",
+        "yaml_tab_indent"
+      ],
       "docs": "https://tabnas.dev/docs/packages",
       "repository": "https://github.com/tabnas/yaml",
       "versionSource": "ts/package.json",
       "translate": {
         "reads": "tree",
         "writes": "tree",
+        "root": "any",
         "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
           "Comments are not kept.",
           "Anchors and aliases are not kept: an alias is written as a copy of the value it names.",
@@ -1070,16 +1397,18 @@
       "translate": {
         "reads": "tree",
         "writes": "tree",
+        "root": "any",
         "render": "alchemy/render.alc",
+        "transduce": "alchemy/transduce.alc",
         "loss": [
           "Comments are not kept.",
           "Every field name is written in the quoted identifier form, .@\"name\", whether or not it is a bare identifier.",
           "Strings are written double-quoted with Zig's escapes, never as multiline string literals.",
           "A character literal and an enum literal are written as the value the reader resolved them to, so neither reads back as a literal.",
           "An empty struct is written .{}, which ZON reads as an empty tuple, so an empty object reads back as an empty array.",
-          "An object whose first member is $big, the reader's form of an integer no double holds exactly, is written as the integer its digits spell, and may hold no other member.",
-          "ZON has no field name for the empty string, so an object with that key is refused.",
-          "A field name holding U+0000 is written with an escape ZON does not read in an identifier, since the render cannot test a name for it."
+          "A field name is written by a convention that keeps every name apart: the empty name, which ZON has no field name for, as $empty; a name holding U+0000, which no ZON field name holds, as $json: followed by the name's double-quoted JSON form, as alchemy's quoted writes it; a name that begins with $ with one more $ in front, so $empty, $big and $json:x are written $$empty, $$big and $$json:x; and any other name as it is.",
+          "Each field name reads back by the reverse of that convention: $empty is the empty name; $json: followed by a text is the string the text spells as a double-quoted JSON string, as alchemy's unquoted reads it; $$ followed by a rest is $ followed by the rest; and any other name is as it is.",
+          "An object whose only member is $big and holds an integer's digits as the reader writes them (a string of the characters 0 to 9 and - that alchemy's number reads, other than -0), the reader's form of an integer no double holds exactly, is written as that integer, so it reads back as a number when a double holds the integer; any other object with a $big member is written as a struct, whose $big field the convention for names writes as $$big, so one whose $big holds 1-2, 01, -0 or - reads back as the object it was."
         ]
       }
     }

@@ -1,5 +1,11 @@
 # tabnas/mcp
 
+<!-- tabnas-badges -->
+[![npm](https://tabnas.github.io/status/badges/mcp-npm.svg)](https://www.npmjs.com/package/@tabnas/mcp)
+[![CI](https://github.com/tabnas/mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/tabnas/mcp/actions/workflows/ci.yml)
+[![tabnas standard](https://tabnas.github.io/status/badges/mcp-standard.svg)](https://tabnas.github.io/status/)
+<!-- /tabnas-badges -->
+
 The tabnas agent tooling: **one TypeScript codebase, two front-ends**:
 an [MCP](https://modelcontextprotocol.io) server (stdio) and the unified
 `tabnas` CLI, sharing a single core (`ts/src/core.ts`) so the two can

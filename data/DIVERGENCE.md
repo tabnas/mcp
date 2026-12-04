@@ -378,6 +378,49 @@ the walk unconditional but cheap is the open problem
 
 Registered as `push-chain-off`, with `push-chain-on` as its control.
 
+### What a parse from a reader shows of its source
+
+**Deliberate, permanent** (admin ADR-30 and ADR-33): a source read a
+window at a time is held only as far as the window reaches, so what a
+parse shows of the source itself is cut to the window.
+
+A parse from a reader (`Tabnas::parse_reader` in Rust, `tn.parseReader`
+in TypeScript, `Tabnas.ParseReader` in Go) reads a grammar that declares
+`lex.window` a window at a time
+([`doc/chunked-source.md`](doc/chunked-source.md)). Its value, tokens,
+rule passes and errors are those of a parse of the same text, but for
+what it shows of the source:
+
+| | a parse of the text | a parse from a reader, a window at a time |
+| --- | --- | --- |
+| an error's excerpt: `src` in the diagnostic, and the rendered lines | the error's line | the line from where the window begins, read on to its end no further than a margin |
+| the text a matcher reads: `Lexer::source` in Rust, `lex.src` in TypeScript, `Lex.Src` in Go | the source | the window's text |
+| the cursor a matcher reads: `Lexer::point` in Rust, `lex.pnt` in TypeScript, `Lex.Cursor` in Go | its position from the source's start, and the source's length | Rust: its position from the source's start, and the length read so far; TypeScript and Go: its position and length from the window's start |
+| the context's source: `Context::source` in Rust, `ctx.src()` in TypeScript, `Context.Src` in Go | the source | empty |
+
+A line the window holds is shown whole, as a parse of the text shows it,
+and the error's code, position, row and column are the same either way.
+Every token a matcher makes takes the source's positions, in every
+runtime, whatever its cursor counts from.
+
+The cursor counts from different places because the matchers read the
+text differently. Rust's read through calls that start at the cursor
+(`Lexer::remaining`, `Lexer::window`, `Lexer::forward`) and never index the
+text by it, so its cursor can stay the source's. TypeScript's and Go's
+index the text by the cursor (`lex.src[lex.pnt.sI]`,
+`lex.Src[cur.SI:]`), so while a token is cut from a window the cursor
+counts from the window's start, and every built-in matcher, and a plugin's
+that reads within the window, runs over a window as it runs over a whole
+text.
+
+Repair direction: **none**. A window that kept every line whole would
+keep a minified document whole, the case the window exists for, and a
+source's length is not known until it has been read. A grammar that
+declares `lex.window` reads the text through the lexer's window
+(`Lexer::window` and `Lexer::fill` in Rust, `lex.window()` and
+`lex.fill(n)` in TypeScript, `Lex.Window` and `Lex.Fill` in Go), not
+through the context's source.
+
 ## Deferred, not deliberate
 
 Live splits that are defects, each waiting on a ruling, a breaking change
@@ -821,11 +864,83 @@ not in Go'), `go/divergence_test.go`
 `rs/tests/moved_cursor_test.rs`
 `a_moved_cursor_keeps_the_matchers_the_first_character_chose`.
 
+### The rule history's default in Rust
+
+**Deferred, not deliberate**: TypeScript and Go take the default once
+their bounded links are cheap and carry the writes a grammar makes
+through them.
+
+`options.rule.history` defaults to 3 in Rust
+([`doc/rule-history-bound.md`](doc/rule-history-bound.md)). A rule then
+reaches three predecessors through `prev`, and the links a bound cuts read
+nothing: `prev.child` and `prev.next`, and, from a pusher whose child has
+finished, `child.child`, `child.next` and `next.next`. TypeScript's and
+Go's defaults are still unbounded, so with the option unset the same
+grammar reads further there:
+
+| read with `rule.history` unset | TypeScript | Go | Rust |
+| --- | --- | --- | --- |
+| `prev.prev.prev.prev.name`, four links back along a replacement chain | the rule | the rule | nothing |
+| `child.child.name`, `child.next.name` or `next.next.name` on a pusher's close | the rule | the rule | nothing |
+
+Set to a bound, the three agree; set to `false` or `null`, they agree too
+(`test/spec/rule-history.tsv`).
+
+Why TypeScript waits: its unbounded links are the live rules, and a
+bounded link is a copy built on every step, so a bound costs three to
+four and a half times the time of an unbounded parse, at every size
+(the design note has the measurement). Rust links copies either way, and
+the bound costs it nothing.
+
+Why Go waits: its bounded links are copies, as the other two runtimes'
+are, but a Go rule's `Node` is a plain field. TypeScript's copies share
+the rule's node cell, so `rule.parent.node = value` through a copy
+reaches the rule, and a Rust grammar writes through the engine's cells.
+Since #325 Go reconciles each copy with the rule it stands for between
+passes, so a write through `Parent`, `Prev` back along a chain, or the
+pushed chain's head reaches the rule, and a `SetNode` from a ruleDone
+subscriber reaches the successor. What still keeps Go unbounded: a bound
+doubles the time of a Go parse (0.42 s against 0.90 s over 20,000 records
+with `@tabnas/json`), and Go grammars that read or write through their
+links as if they were the live rules still fail under it. jsonic keeps a
+list child in the parent's `U`, directive and yaml walk a replacement
+chain forward through `Next`, path sets a child's `K` from the pusher's
+after actions, one test of expr's counts evaluations, and feed's speed
+test fails. [`doc/rule-history-bound.md`](doc/rule-history-bound.md)
+has the run.
+
+Repair direction: **TypeScript and Go change**: a bounded link that
+costs about what a live one does in TypeScript and Go, and in Go the
+grammars above writing through their links as the bound allows. Then
+each defaults to 3, and this entry and its rows are deleted.
+
+Registered as `rule-history-default-four-hops` and
+`rule-history-default-links`, with `rule-history-default-three-hops` in
+`test/spec/rule-history.tsv` as the control: three links back, which
+every runtime reads with the option unset.
+
 ## Repaired, and what replaced them
 
 An entry that leaves this file should leave a forwarding address: a
 reader who remembers one and cannot find it needs to know whether it was
 fixed or quietly dropped.
+
+- **A parse from a reader existing only in Rust.** Rust parsed a source
+  from a reader, a window at a time where the grammar declares
+  `lex.window`, where TypeScript and Go parsed a string their host read
+  whole, so the same document held its whole text there, and bytes that
+  are not UTF-8 or a reader that failed were Rust's alone to report, with
+  the Rust-only code `unreadable`. Repaired as admin ADR-33 rules it
+  (ruling 2): TypeScript parses from a synchronous pull reader
+  (`tn.parseReader`, `{ read(buf: Uint8Array): number }`, as Node's
+  `fs.readSync` reads) and Go from an `io.Reader` (`Tabnas.ParseReader`),
+  each a window at a time under `lex.window`, and `unreadable` is a base
+  code in every runtime (`schema/error-codes.json`, `codes`). What a
+  windowed parse shows of its source is recorded above, under "What a
+  parse from a reader shows of its source". Pinned by
+  `rs/tests/window_test.rs`, `ts/test/window.test.js` and
+  `go/window_test.go`, which hold a parse from a reader to the same text
+  parsed whole.
 
 - **An alt action running after that alt's own error.** Go's `Process`
   keeps going past an `alt.E` raise — deliberately, since the parser
@@ -1338,13 +1453,37 @@ fixed or quietly dropped.
   replaced row character inside a string counts a row in Rust" as
   `replace-lf-single` and `replace-lf-multi`.
 
+- **Rule instance numbers start at 0 in Go and Rust, and a fixed token's value is its text in Rust.**
+  Two splits this file never recorded, found downstream: tabnas/transduce's
+  parser-event source relays a rule's instance number and a token's value
+  as the engine gives them, and its `DIVERGENCE.md` 6 and 7 recorded both.
+
+  | observation | TypeScript | Go before | Rust before |
+  |---|---|---|---|
+  | the start rule's `i` | 1 | 0 | 0 |
+  | a fixed token's value (`[` in `[1]`) | none | none | `"["` |
+
+  TypeScript makes its NORULE sentinel through `makeRule`, which takes
+  instance 0, so its start rule is 1; Go and Rust make theirs outside the
+  count, and numbered the start rule 0. Repaired in TypeScript's direction,
+  by the maintainer's ruling: Go's counter starts at 1, Rust's start rule
+  is 1 and the next rule 2, and Rust's lexer gives a fixed token no value,
+  its text being its `src`, as in the other two. A grammar that read a
+  fixed token's text from its value in Rust reads its `src`, as it must in
+  TypeScript and Go. Pinned in all three runtimes by
+  `test/spec/repaired.tsv`'s `rule-instance-start` and `fixed-token-value`,
+  with the neighbour `text-token-value`, a text token whose value is its
+  text in every runtime.
+
 ## Not divergences
 
 Recorded here because they are regularly mistaken for divergences:
 
-- **Invalid UTF-8 input bytes.** Go passes them through byte-for-byte and
-  never panics; the question does not arise in TS, whose strings are
-  UTF-16 by construction.
+- **Invalid UTF-8 input bytes.** In a string, Go passes them through
+  byte-for-byte and never panics; the question does not arise in TS,
+  whose strings are UTF-16 by construction. A parse from a reader decodes
+  the bytes itself, and every runtime fails it with `unreadable` where
+  they stand.
 - **Error message text.** Not in parity by design. Only the error `code` is
   contractual; hint wording and source frames differ.
 - **Native integer type.** Go returns `int64`, TS a `number` or `bigint`
