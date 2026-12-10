@@ -55,6 +55,30 @@ script or loop you write, and anything sent to the background.
 
 A quick command that finishes within 30 seconds needs nothing extra.
 
+## Core principle: every port depends on published releases
+
+**Every port depends only on published releases of its dependencies.**
+This is the maintainer's instruction: "for all ports, ts,go,rs, each
+repo MUST use public published versions of deps". It covers TypeScript,
+Go and Rust alike, and every manifest this repository commits:
+
+- **A committed manifest names a published version**: an npm range that
+  the npm registry resolves, a Go module version on the module proxy, a
+  crates.io version. Never a `file:`, `link:` or `portal:` specifier or
+  a bare path, a `replace` that leaves this repository, a committed
+  `go.work`, or a Cargo `path` that leaves this repository. A path inside
+  this repository, to a harness or a benchmark of its own, names no
+  other repository and stays.
+- **CI resolves what a consumer resolves.** Every workflow builds and
+  tests this repository against the registries, at the versions its
+  manifests and lockfiles name. None clones, links or builds another
+  repository in place of a dependency.
+- **A change in another repository arrives by its release.** It is
+  published there first, and this repository's manifest then moves to
+  that release, its latest, as the first core principle has it. A
+  sibling checkout linked for local work is never committed, and a test
+  passed against one says nothing of what a consumer installs.
+
 ## What this project is
 
 The tabnas agent tooling, published as `@tabnas/mcp`: an MCP server
@@ -347,11 +371,15 @@ plugin's own catalogue, not here). The `{path, message}` items in an
 
 ```bash
 cd ts
-npm install     # then re-link sibling symlinks if working in the fleet layout
+npm install     # every dependency from npm, at the versions ts/package-lock.json records
 npm test        # runs `npm run build` first, then node --test test/*.test.js
 ```
 
-Sibling links (npm install clobbers them; re-make after every install):
+That is what CI runs, and what a consumer installs. To try an unreleased
+change to `parser` or `support`, link its sibling checkout over the
+installed copy, for local work only: a link is never committed, and a test
+passed against one says nothing of what a consumer installs. npm install
+clobbers the links, so re-make them after every install:
 
 ```bash
 rm -rf node_modules/@tabnas/parser node_modules/@tabnas/support
@@ -360,7 +388,8 @@ ln -s ../../../../support/ts node_modules/@tabnas/support
 ```
 
 `@tabnas/parser` and `@tabnas/support` are peerDependencies (`>=0`) and
-devDependencies (`*`), fleet convention.
+devDependencies (`*`), fleet convention, installed from npm at the
+versions `ts/package-lock.json` records.
 
 `core.ts` and `cli.ts` import `@tabnas/support` by **subpath**
 (`/spec`, `/expect`), never the barrel. The barrel re-exports the fixture
@@ -496,15 +525,20 @@ behind both, with `tsc --build` still doing the type-checking.
 ## CI
 
 CI runs from `.github/workflows/ci.yml`, a ts-only caller of
-`tabnas/.github`'s `polyglot-ci.yml` with `deps: "parser support"`,
-promoted from a staged `ci/ci.yml` that no longer exists. The prose gate
+`tabnas/.github`'s `polyglot-ci.yml` with no `deps`, so it clones no other
+repository and installs every dependency from npm, at the versions
+`ts/package-lock.json` records (admin ADR-34). It was promoted from a
+staged `ci/ci.yml` that no longer exists. The prose gate
 runs from `.github/workflows/docs.yml`. To change either, **edit
 `.github/workflows/` in a reviewed pull request**: session credentials
 push workflow files (admin `DECISIONS.md` ADR-8, as amended 2026-09-24),
 so staging the change in `ci/` first is optional. Sessions still cannot
 push tags, so a maintainer pushes any tag a tag-triggered workflow needs.
 
-CI clones only `parser` and `support` beside this repo, so the plugin
-staleness test compares just the descriptors whose repos are present —
-with a full fleet checkout it is exact equality. The schema/registry/
-DIVERGENCE staleness checks always run in CI (parser is present).
+CI clones no sibling, so the staleness test that regenerates `data/` from
+the siblings skips there, loudly, and so does the determinism check; the
+embedded-copy checks run everywhere. Where the siblings are checked out
+beside this repo, the plugin staleness test compares just the descriptors
+whose repos are present — with a full fleet checkout it is exact equality —
+and the schema/registry/DIVERGENCE staleness checks run whenever `parser`
+is present.

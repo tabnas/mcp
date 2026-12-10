@@ -272,9 +272,13 @@ installs alongside it). It adds a few seconds; a Node-level test cannot
 replace it, because every deploy-blocking defect this repo has had was
 green under Node.
 
-Working in the fleet layout (sibling checkouts beside this repo),
-symlink the siblings after `npm install` so you test against source
-(npm replaces these on every install, so re-make them after one):
+`npm install` takes `@tabnas/parser` and `@tabnas/support` from npm, at
+the versions `ts/package-lock.json` records, which is what a consumer
+installs and what CI tests. To try an unreleased change to either in the
+fleet layout (sibling checkouts beside this repo), link its checkout over
+the installed copy (npm replaces the links on every install, so re-make
+them after one). A link is for local work only and is never committed: a
+test passed against one says nothing of what a consumer installs.
 
 ```bash
 rm -rf node_modules/@tabnas/parser node_modules/@tabnas/support
@@ -285,8 +289,11 @@ ln -s ../../../../support/ts node_modules/@tabnas/support
 ## CI
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml), a caller of the
-org's `tabnas/.github` `polyglot-ci.yml` (ts-only, with `parser` and
-`support` cloned as siblings), promoted from `ci/ci.yml` in `a14741c`.
+org's `tabnas/.github` `polyglot-ci.yml` (ts-only, with no other
+repository cloned, so every dependency comes from npm at the versions
+`ts/package-lock.json` records), promoted from `ci/ci.yml` in `a14741c`.
+With no `parser` checkout beside it, CI skips the test that regenerates
+`data/` and compares it, and still checks the embedded copy.
 A change to it is made in `.github/workflows/` directly, in a reviewed
 pull request (admin ADR-8, as amended 2026-09-24).
 
